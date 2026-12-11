@@ -40,8 +40,10 @@ import com.vdurmont.emoji.EmojiManager;
 
 import java.lang.ref.WeakReference;
 import java.net.URL;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -76,6 +78,9 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 	private static final int RECEIVED = 1;
 	private static final int STATUS = 2;
 	private static final int DATE_SEPARATOR = 3;
+
+	private static final int MESSAGE_PREVIEW_CHARS = 1000;
+	private static final int MESSAGE_EXPAND_INCREMENT = 2000;
 
 	public static final String DATE_SEPARATOR_BODY = "DATE_SEPARATOR";
 
@@ -119,6 +124,8 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 	private OnQuoteListener onQuoteListener;
 
 	private final ListSelectionManager listSelectionManager = new ListSelectionManager();
+
+	private final Map<String, Integer> messageVisibleLimits = new HashMap<String, Integer>();
 
 	public MessageAdapter(ConversationActivity activity, List<Message> messages) {
 		super(activity, 0, messages);
@@ -302,6 +309,9 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 		if (viewHolder.download_button != null) {
 			viewHolder.download_button.setVisibility(View.GONE);
 		}
+		if (viewHolder.messageExpandToggle != null) {
+			viewHolder.messageExpandToggle.setVisibility(View.GONE);
+		}
 		viewHolder.image.setVisibility(View.GONE);
 		viewHolder.messageBody.setVisibility(View.VISIBLE);
 		viewHolder.messageBody.setText(text);
@@ -313,6 +323,9 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 	private void displayDecryptionFailed(ViewHolder viewHolder, boolean darkBackground) {
 		if (viewHolder.download_button != null) {
 			viewHolder.download_button.setVisibility(View.GONE);
+		}
+		if (viewHolder.messageExpandToggle != null) {
+			viewHolder.messageExpandToggle.setVisibility(View.GONE);
 		}
 		viewHolder.image.setVisibility(View.GONE);
 		viewHolder.messageBody.setVisibility(View.VISIBLE);
@@ -326,6 +339,9 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 	private void displayEmojiMessage(final ViewHolder viewHolder, final String body) {
 		if (viewHolder.download_button != null) {
 			viewHolder.download_button.setVisibility(View.GONE);
+		}
+		if (viewHolder.messageExpandToggle != null) {
+			viewHolder.messageExpandToggle.setVisibility(View.GONE);
 		}
 		viewHolder.image.setVisibility(View.GONE);
 		viewHolder.messageBody.setVisibility(View.VISIBLE);
@@ -419,8 +435,15 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 			if (hasMeCommand) {
 				body = body.replace(0, Message.ME_COMMAND.length(), nick + " ");
 			}
-			if (body.length() > Config.MAX_DISPLAY_MESSAGE_CHARS) {
-				body = new SpannableStringBuilder(body, 0, Config.MAX_DISPLAY_MESSAGE_CHARS);
+			Integer storedVisibleLimit = messageVisibleLimits.get(message.getUuid());
+			final int visibleLimit = storedVisibleLimit == null ? MESSAGE_PREVIEW_CHARS : storedVisibleLimit.intValue();
+			boolean truncated = body.length() > visibleLimit;
+			if (truncated) {
+				int cut = visibleLimit;
+				if (cut > 0 && Character.isHighSurrogate(body.charAt(cut - 1))) {
+					cut--;
+				}
+				body = new SpannableStringBuilder(body, 0, cut);
 				body.append("\u2026");
 			}
 			Message.MergeSeparator[] mergeSeparators = body.getSpans(0, body.length(), Message.MergeSeparator.class);
@@ -481,9 +504,33 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 			viewHolder.messageBody.setTextIsSelectable(true);
 			viewHolder.messageBody.setMovementMethod(ClickableMovementMethod.getInstance());
 			listSelectionManager.onUpdate(viewHolder.messageBody, message);
+			if (viewHolder.messageExpandToggle != null) {
+				if (truncated) {
+					viewHolder.messageExpandToggle.setVisibility(View.VISIBLE);
+					viewHolder.messageExpandToggle.setText(R.string.see_more);
+					viewHolder.messageExpandToggle.setTextColor(getMessageTextColor(darkBackground, false));
+					viewHolder.messageExpandToggle.setOnClickListener(new OnClickListener() {
+
+						@Override
+						public void onClick(View v) {
+							Integer storedLimit = messageVisibleLimits.get(message.getUuid());
+							int currentLimit = storedLimit == null ? MESSAGE_PREVIEW_CHARS : storedLimit.intValue();
+							messageVisibleLimits.put(message.getUuid(), Integer.valueOf(currentLimit + MESSAGE_EXPAND_INCREMENT));
+							notifyDataSetChanged();
+						}
+					});
+				} else {
+					viewHolder.messageExpandToggle.setVisibility(View.GONE);
+					viewHolder.messageExpandToggle.setOnClickListener(null);
+				}
+			}
 		} else {
 			viewHolder.messageBody.setText("");
 			viewHolder.messageBody.setTextIsSelectable(false);
+			if (viewHolder.messageExpandToggle != null) {
+				viewHolder.messageExpandToggle.setVisibility(View.GONE);
+				viewHolder.messageExpandToggle.setOnClickListener(null);
+			}
 		}
 		viewHolder.messageBody.setTextColor(this.getMessageTextColor(darkBackground, true));
 		viewHolder.messageBody.setLinkTextColor(this.getMessageTextColor(darkBackground, true));
@@ -494,6 +541,9 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 
 	private void displayDownloadableMessage(ViewHolder viewHolder,
 			final Message message, String text) {
+		if (viewHolder.messageExpandToggle != null) {
+			viewHolder.messageExpandToggle.setVisibility(View.GONE);
+		}
 		viewHolder.image.setVisibility(View.GONE);
 		viewHolder.messageBody.setVisibility(View.GONE);
 		viewHolder.download_button.setVisibility(View.VISIBLE);
@@ -508,6 +558,9 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 	}
 
 	private void displayOpenableMessage(ViewHolder viewHolder,final Message message) {
+		if (viewHolder.messageExpandToggle != null) {
+			viewHolder.messageExpandToggle.setVisibility(View.GONE);
+		}
 		viewHolder.image.setVisibility(View.GONE);
 		viewHolder.messageBody.setVisibility(View.GONE);
 		viewHolder.download_button.setVisibility(View.VISIBLE);
@@ -522,6 +575,9 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 	}
 
 	private void displayLocationMessage(ViewHolder viewHolder, final Message message) {
+		if (viewHolder.messageExpandToggle != null) {
+			viewHolder.messageExpandToggle.setVisibility(View.GONE);
+		}
 		viewHolder.image.setVisibility(View.GONE);
 		viewHolder.messageBody.setVisibility(View.GONE);
 		viewHolder.download_button.setVisibility(View.VISIBLE);
@@ -539,6 +595,9 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 			final Message message) {
 		if (viewHolder.download_button != null) {
 			viewHolder.download_button.setVisibility(View.GONE);
+		}
+		if (viewHolder.messageExpandToggle != null) {
+			viewHolder.messageExpandToggle.setVisibility(View.GONE);
 		}
 		viewHolder.messageBody.setVisibility(View.GONE);
 		viewHolder.image.setVisibility(View.VISIBLE);
@@ -623,6 +682,8 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 						.findViewById(R.id.message_image);
 					viewHolder.messageBody = (CopyTextView) view
 						.findViewById(R.id.message_body);
+					viewHolder.messageExpandToggle = (TextView) view
+						.findViewById(R.id.message_expand_toggle);
 					viewHolder.time = (TextView) view
 						.findViewById(R.id.message_time);
 					viewHolder.indicatorReceived = (ImageView) view
@@ -644,6 +705,8 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 						.findViewById(R.id.message_image);
 					viewHolder.messageBody = (CopyTextView) view
 						.findViewById(R.id.message_body);
+					viewHolder.messageExpandToggle = (TextView) view
+						.findViewById(R.id.message_expand_toggle);
 					viewHolder.time = (TextView) view
 						.findViewById(R.id.message_time);
 					viewHolder.indicatorReceived = (ImageView) view
@@ -999,6 +1062,7 @@ public class MessageAdapter extends ArrayAdapter<Message> implements CopyTextVie
 		protected ImageView indicatorReceived;
 		protected TextView time;
 		protected CopyTextView messageBody;
+		protected TextView messageExpandToggle;
 		protected ImageView contact_picture;
 		protected TextView status_message;
 		protected TextView encryption;
