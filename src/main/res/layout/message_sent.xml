@@ -61,6 +61,17 @@
                 android:textColorHighlight="@color/grey500"
                 android:textSize="?attr/TextSizeBody" />
 
+            <TextView
+                android:id="@+id/message_expand_toggle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingTop="4dp"
+                android:textStyle="bold"
+                android:textSize="?attr/TextSizeInfo"
+                android:visibility="gone" />
+
             <Button
                 android:id="@+id/download_button"
                 style="?android:attr/buttonStyleSmall"
